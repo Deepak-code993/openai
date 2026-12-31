@@ -1,10 +1,9 @@
 import ollama
 import numpy as np
-from pypdf import PdfReader
+from pathlib import Path
 
-# Read PDF
-reader = PdfReader("file.txt")
-text = "\n".join(page.extract_text() or "" for page in reader.pages)
+# Read text
+text = Path("file.txt").read_text(encoding="utf-8")
 
 # Split into chunks
 words = text.split()
@@ -14,7 +13,7 @@ chunks = [
 ]
 
 if not chunks:
-    raise ValueError("No readable text found in PDF")
+    raise ValueError("No readable text found in file.txt")
 
 # Create and store embeddings in memory
 vectors = np.array([
