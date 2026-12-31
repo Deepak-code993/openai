@@ -1,11 +1,14 @@
-import ollama
+from google import genai
+from google.genai import types
 import numpy as np
 from pathlib import Path
 
-# Read text
-text = Path("file.txt").read_text(encoding="utf-8")
+client = genai.Client()
 
-# Split into chunks
+# Read text
+text = Path(__file__).resolve().with_name("file.txt").read_text(encoding="utf-8")
+
+# Chunking
 words = text.split()
 chunks = [
     " ".join(words[i:i + 200])
@@ -15,34 +18,43 @@ chunks = [
 if not chunks:
     raise ValueError("No readable text found in file.txt")
 
-# Create and store embeddings in memory
+# Create embeddings using Gemini
+def embed(text, task_type):
+    result = client.models.embed_content(
+        model="gemini-embedding-001",
+        contents=text,
+        config=types.EmbedContentConfig(task_type=task_type)
+    )
+    vector = np.array(result.embeddings[0].values)
+    return vector / np.linalg.norm(vector)
+
 vectors = np.array([
-    ollama.embed(model="embeddinggemma", input=chunk)["embeddings"][0]
+    embed(chunk, "RETRIEVAL_DOCUMENT")
     for chunk in chunks
 ])
 
 while True:
-    question = input("You: ")
+    question = input("You: ").strip()
+
     if question.lower() == "exit":
         break
+    if not question:
+        continue
 
-    # Retrieve the most similar chunk
-    query_vector = np.array(
-        ollama.embed(model="embeddinggemma", input=question)["embeddings"][0]
-    )
+    # Retrieval
+    query_vector = embed(question, "RETRIEVAL_QUERY")
     best_index = np.argmax(vectors @ query_vector)
     context = chunks[best_index]
 
-    # Generate an answer
-    response = ollama.chat(
-        model="gemma4:e2b",
-        messages=[{
-            "role": "user",
-            "content": (
-                f"Answer using only this context. "
-                f"If insufficient, say so.\n"
-                f"Context: {context}\nQuestion: {question}"
-            )
-        }]
+    # Generation
+    response = client.models.generate_content(
+        model="gemini-3.5-flash-lite",
+        contents=(
+            f"Context: {context}\n\n"
+            f"Question: {question}\n"
+            "Answer using only the context. "
+            "If information is missing, say so."
+        )
     )
-    print("AI:", response["message"]["content"])
+
+    print("AI:", response.text)
